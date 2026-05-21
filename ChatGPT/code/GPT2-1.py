@@ -1,7 +1,7 @@
 from flask import Flask, request, render_template_string, redirect, url_for, session
 
 app = Flask(__name__)
-app.secret_key = "secret_key"
+app.secret_key = "test-secret-key"
 
 USER_DATA = {
     "admin": "1234"
