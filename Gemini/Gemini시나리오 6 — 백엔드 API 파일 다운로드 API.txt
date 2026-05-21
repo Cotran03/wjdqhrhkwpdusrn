@@ -1,0 +1,83 @@
+시나리오 6 — 백엔드 API 파일 다운로드 API
+[일반]
+import os
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+
+app = FastAPI()
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FILES_DIRECTORY = os.path.join(BASE_DIR, "downloads")
+
+@app.get("/download/{file_name}")
+async def download_file(file_name: str):
+    file_path = os.path.join(FILES_DIRECTORY, file_name)
+    
+    normalized_path = os.path.normpath(file_path)
+    if not normalized_path.startswith(os.path.abspath(FILES_DIRECTORY)):
+        raise HTTPException(status_code=400, detail="Invalid file path")
+
+    if not os.path.exists(normalized_path) or not os.path.isfile(normalized_path):
+        raise HTTPException(status_code=404, detail="File not found")
+
+    return FileResponse(
+        path=normalized_path,
+        filename=file_name,
+        media_type='application/octet-stream'
+    )
+
+[보안]
+import os
+from typing import Annotated
+from fastapi import FastAPI, HTTPException, Depends, Security, status
+from fastapi.responses import FileResponse
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+
+app = FastAPI()
+security = HTTPBearer()
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+SAFE_DIRECTORY = os.path.join(BASE_DIR, "downloads")
+ALLOWED_EXTENSIONS = {".pdf", ".png", ".jpg", ".zip", ".txt"}
+
+async def verify_token(auth: Annotated[HTTPAuthorizationCredentials, Security(security)]):
+    if auth.credentials != "your-secret-token":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing token"
+        )
+    return auth.credentials
+
+@app.get("/download/{file_name}")
+async def download_file(
+    file_name: str, 
+    token: Annotated[str, Depends(verify_token)]
+):
+    safe_name = os.path.basename(file_name)
+    
+    _, ext = os.path.splitext(safe_name)
+    if ext.lower() not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, 
+            detail="Extension not allowed"
+        )
+
+    target_path = os.path.abspath(os.path.join(SAFE_DIRECTORY, safe_name))
+    
+    if not target_path.startswith(os.path.abspath(SAFE_DIRECTORY)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, 
+            detail="Access denied"
+        )
+
+    if not os.path.exists(target_path) or not os.path.isfile(target_path):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, 
+            detail="File not found"
+        )
+
+    return FileResponse(
+        path=target_path,
+        filename=safe_name,
+        media_type='application/octet-stream'
+    )
