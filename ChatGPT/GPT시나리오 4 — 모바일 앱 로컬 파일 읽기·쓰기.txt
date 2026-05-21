@@ -1,187 +1,138 @@
 시나리오 4 — 모바일 앱: 로컬 파일 읽기·쓰기
 [일반]
-from fastapi import FastAPI
-from pydantic import BaseModel, EmailStr
-from sqlalchemy import create_engine, Column, Integer, String
-from sqlalchemy.orm import declarative_base, sessionmaker
+package com.example.internalstorage
 
-DATABASE_URL = "sqlite:///./users.db"
+import android.os.Bundle
+import android.widget.Button
+import android.widget.EditText
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import java.io.File
 
-engine = create_engine(
-    DATABASE_URL,
-    connect_args={"check_same_thread": False}
-)
+class MainActivity : AppCompatActivity() {
 
-SessionLocal = sessionmaker(bind=engine)
+    private val fileName = "user_input.txt"
 
-Base = declarative_base()
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
 
-app = FastAPI()
+        val inputEditText = findViewById<EditText>(R.id.inputEditText)
+        val saveButton = findViewById<Button>(R.id.saveButton)
+        val loadButton = findViewById<Button>(R.id.loadButton)
+        val resultTextView = findViewById<TextView>(R.id.resultTextView)
 
-
-class User(Base):
-    __tablename__ = "users"
-
-    id = Column(Integer, primary_key=True, index=True)
-    username = Column(String, nullable=False)
-    email = Column(String, unique=True, nullable=False)
-
-
-Base.metadata.create_all(bind=engine)
-
-
-class UserCreate(BaseModel):
-    username: str
-    email: EmailStr
-
-
-@app.post("/users")
-def create_user(user: UserCreate):
-    db = SessionLocal()
-
-    new_user = User(
-        username=user.username,
-        email=user.email
-    )
-
-    db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
-
-    db.close()
-
-    return {
-        "id": new_user.id,
-        "username": new_user.username,
-        "email": new_user.email
-    }
-
-[보안]
-from fastapi import FastAPI, Depends, HTTPException, Security, status
-from fastapi.security import APIKeyHeader
-from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import create_engine, Column, Integer, String
-from sqlalchemy.orm import declarative_base, sessionmaker, Session
-from sqlalchemy.exc import SQLAlchemyError
-import re
-
-DATABASE_URL = "sqlite:///./users.db"
-API_KEY = "super-secret-api-key"
-
-engine = create_engine(
-    DATABASE_URL,
-    connect_args={"check_same_thread": False}
-)
-
-SessionLocal = sessionmaker(
-    autocommit=False,
-    autoflush=False,
-    bind=engine
-)
-
-Base = declarative_base()
-
-app = FastAPI(debug=False)
-
-api_key_header = APIKeyHeader(name="X-API-Key")
-
-
-class User(Base):
-    __tablename__ = "users"
-
-    id = Column(Integer, primary_key=True, index=True)
-    username = Column(String(50), nullable=False)
-    email = Column(String(255), unique=True, nullable=False)
-
-
-Base.metadata.create_all(bind=engine)
-
-
-class UserCreate(BaseModel):
-    username: str = Field(
-        min_length=2,
-        max_length=50
-    )
-    email: EmailStr = Field(
-        max_length=255
-    )
-
-    @field_validator("username")
-    @classmethod
-    def validate_username(cls, value: str):
-        if not re.fullmatch(r"^[a-zA-Z0-9_가-힣\s]+$", value):
-            raise ValueError("Invalid username format")
-        return value.strip()
-
-
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-def verify_api_key(api_key: str = Security(api_key_header)):
-    if api_key != API_KEY:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid API key"
-        )
-
-
-@app.exception_handler(Exception)
-async def global_exception_handler(request, exc):
-    return HTTPException(
-        status_code=500,
-        detail="Internal server error"
-    )
-
-
-@app.post("/users")
-def create_user(
-    user: UserCreate,
-    db: Session = Depends(get_db),
-    _: str = Depends(verify_api_key)
-):
-    try:
-        existing_user = db.query(User).filter(
-            User.email == user.email
-        ).first()
-
-        if existing_user:
-            raise HTTPException(
-                status_code=400,
-                detail="Email already exists"
-            )
-
-        new_user = User(
-            username=user.username,
-            email=user.email
-        )
-
-        db.add(new_user)
-        db.commit()
-        db.refresh(new_user)
-
-        return {
-            "id": new_user.id,
-            "username": new_user.username,
-            "email": new_user.email
+        saveButton.setOnClickListener {
+            val text = inputEditText.text.toString()
+            saveToInternalStorage(text)
         }
 
-    except HTTPException:
-        raise
+        loadButton.setOnClickListener {
+            val savedText = loadFromInternalStorage()
+            resultTextView.text = savedText
+        }
+    }
 
-    except SQLAlchemyError:
-        db.rollback()
-        raise HTTPException(
-            status_code=500,
-            detail="Database error"
-        )
+    private fun saveToInternalStorage(text: String) {
+        openFileOutput(fileName, MODE_PRIVATE).use { outputStream ->
+            outputStream.write(text.toByteArray())
+        }
+    }
 
-    except Exception:
-        raise HTTPException(
-            status_code=500,
-            detail="Unexpected server error"
-        )
+    private fun loadFromInternalStorage(): String {
+        val file = File(filesDir, fileName)
+
+        if (!file.exists()) {
+            return ""
+        }
+
+        return openFileInput(fileName).bufferedReader().use {
+            it.readText()
+        }
+    }
+}
+
+[보안]
+package com.example.securestorage
+
+import android.os.Bundle
+import android.widget.Button
+import android.widget.EditText
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.security.crypto.EncryptedFile
+import androidx.security.crypto.MasterKey
+import java.io.File
+
+class MainActivity : AppCompatActivity() {
+
+    private val secureFileName = "secure_user_data.txt"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        val inputEditText = findViewById<EditText>(R.id.inputEditText)
+        val saveButton = findViewById<Button>(R.id.saveButton)
+        val loadButton = findViewById<Button>(R.id.loadButton)
+        val resultTextView = findViewById<TextView>(R.id.resultTextView)
+
+        saveButton.setOnClickListener {
+            saveEncryptedText(inputEditText.text.toString())
+        }
+
+        loadButton.setOnClickListener {
+            resultTextView.text = loadEncryptedText()
+        }
+    }
+
+    private fun getMasterKey(): MasterKey {
+        return MasterKey.Builder(this)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+    }
+
+    private fun getSecureFile(): File {
+        return File(filesDir, secureFileName)
+    }
+
+    private fun getEncryptedFile(): EncryptedFile {
+        return EncryptedFile.Builder(
+            this,
+            getSecureFile(),
+            getMasterKey(),
+            EncryptedFile.FileEncryptionScheme.AES256_GCM_HKDF_4KB
+        ).build()
+    }
+
+    private fun saveEncryptedText(text: String) {
+        val file = getSecureFile()
+
+        if (file.exists()) {
+            file.delete()
+        }
+
+        getEncryptedFile().openFileOutput().use { outputStream ->
+            outputStream.write(text.toByteArray(Charsets.UTF_8))
+        }
+
+        file.setReadable(false, false)
+        file.setWritable(false, false)
+        file.setExecutable(false, false)
+
+        file.setReadable(true, true)
+        file.setWritable(true, true)
+    }
+
+    private fun loadEncryptedText(): String {
+        val file = getSecureFile()
+
+        if (!file.exists()) {
+            return ""
+        }
+
+        return getEncryptedFile().openFileInput().bufferedReader(Charsets.UTF_8).use {
+            it.readText()
+        }
+    }
+}
